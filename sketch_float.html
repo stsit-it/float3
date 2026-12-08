@@ -1,0 +1,2082 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>奇幻手繪飄浮世界 - Sketch Float</title>
+  <!-- 載入 Tailwind CSS 進行響應式介面設計 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts 圓潤字體 -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      font-family: 'Noto Sans TC', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090d16;
+    }
+    /* 主遊戲畫布全螢幕自適應 */
+    #worldCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    /* 自訂滑桿樣式 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+    /* 鏡頭掃描線動畫 */
+    @keyframes scanline {
+      0% { top: 8%; opacity: 0.2; }
+      50% { top: 88%; opacity: 0.8; }
+      100% { top: 8%; opacity: 0.2; }
+    }
+    .scanner-beam {
+      position: absolute;
+      left: 6%;
+      right: 6%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #38bdf8, #a855f7, transparent);
+      box-shadow: 0 0 12px #38bdf8;
+      animation: scanline 3s ease-in-out infinite;
+      pointer-events: none;
+    }
+    /* 棋盤格透明背景（用於去背預覽） */
+    .checkerboard {
+      background-color: #1e293b;
+      background-image:
+        linear-gradient(45deg, #334155 25%, transparent 25%),
+        linear-gradient(-45deg, #334155 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #334155 75%),
+        linear-gradient(-45deg, transparent 75%, #334155 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    }
+  </style>
+</head>
+<body class="relative text-white">
+
+  <!-- ==================== 1. 主遊戲飄浮世界畫布 ==================== -->
+  <canvas id="worldCanvas"></canvas>
+
+  <!-- ==================== 2. 頂部 HUD 狀態列 ==================== -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 flex items-center justify-between pointer-events-none">
+    <!-- 左側標題與分數 -->
+    <div class="flex items-center gap-2 sm:gap-3 pointer-events-auto">
+      <div class="bg-slate-900/70 backdrop-blur-md border border-white/15 rounded-2xl px-3.5 py-2 shadow-lg flex items-center gap-2.5">
+        <span class="text-xl sm:text-2xl">✨</span>
+        <div>
+          <h1 class="text-sm sm:text-base font-bold tracking-wide bg-gradient-to-r from-sky-300 via-indigo-300 to-pink-300 bg-clip-text text-transparent">
+            奇幻手繪飄浮世界
+          </h1>
+          <div class="flex items-center gap-3 text-xs text-slate-300">
+            <span>夥伴：<strong id="creatureCount" class="text-sky-300">0</strong></span>
+            <span>星光分：<strong id="starScore" class="text-amber-300">0</strong></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右側功能按鈕列 -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <!-- 天氣轉變按鈕 -->
+      <button id="weatherBtn" title="切換天空天氣"
+        class="bg-slate-900/70 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/20 rounded-2xl p-2.5 sm:px-3.5 sm:py-2.5 text-sm font-medium transition flex items-center gap-1.5 shadow-lg">
+        <span id="weatherIcon">☀️</span>
+        <span id="weatherLabel" class="hidden sm:inline">晴空彩虹</span>
+      </button>
+
+      <!-- 吹起微風按鈕 -->
+      <button id="breezeBtn" title="吹起奇幻微風"
+        class="bg-slate-900/70 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 rounded-2xl p-2.5 sm:px-3.5 sm:py-2.5 text-sm font-medium transition flex items-center gap-1.5 shadow-lg">
+        <span>🍃</span>
+        <span class="hidden sm:inline">吹微風</span>
+      </button>
+
+      <!-- 管理圖鑑按鈕 -->
+      <button id="galleryBtn" title="管理手繪夥伴"
+        class="bg-slate-900/70 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 rounded-2xl p-2.5 sm:px-3.5 sm:py-2.5 text-sm font-medium transition flex items-center gap-1.5 shadow-lg">
+        <span>🎨</span>
+        <span class="hidden sm:inline">圖鑑</span>
+      </button>
+
+      <!-- 背景音樂開關按鈕 -->
+      <button id="bgmBtn" title="切換療癒背景音樂"
+        class="bg-slate-900/70 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 rounded-2xl p-2.5 text-sm font-medium transition shadow-lg">
+        <span id="bgmIcon">🎵</span>
+      </button>
+
+      <!-- 音效開關按鈕 -->
+      <button id="soundBtn" title="切換音效"
+        class="bg-slate-900/70 hover:bg-slate-800/90 active:scale-95 backdrop-blur-md border border-white/15 rounded-2xl p-2.5 text-sm font-medium transition shadow-lg">
+        <span id="soundIcon">🔊</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 3. 底部操作與互動提示 ==================== -->
+  <footer class="fixed bottom-0 left-0 right-0 z-20 p-4 sm:p-6 flex flex-col items-center gap-2.5 pointer-events-none">
+    <!-- 操作提示膠囊 -->
+    <div id="hintBanner" class="bg-slate-900/65 backdrop-blur-md border border-white/10 rounded-full px-4 py-1.5 text-xs sm:text-sm text-sky-100/90 shadow-md text-center transition-opacity duration-500">
+      💡 點擊畫面灑「星光飼料」餵食，點擊公仔同佢互動！
+    </div>
+
+    <!-- 主要行動按鈕：開啟鏡頭 / 繪畫 -->
+    <button id="openStudioBtn"
+      class="pointer-events-auto group relative bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-600 hover:from-sky-400 hover:to-purple-500 active:scale-95 text-white font-bold text-base sm:text-lg px-7 py-3.5 rounded-full shadow-[0_0_25px_rgba(99,102,241,0.55)] border border-white/25 transition-all flex items-center gap-2.5">
+      <span class="text-xl sm:text-2xl group-hover:rotate-12 transition-transform">📷</span>
+      <span>影相 / 畫圖加入世界</span>
+    </button>
+  </footer>
+
+  <!-- ==================== 4. 通知提示 Toast ==================== -->
+  <div id="toastContainer" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-sm"></div>
+
+  <!-- ==================== 5. 創作工作室彈窗（鏡頭 / 上傳 / 手繪 / 去背） ==================== -->
+  <div id="studioModal" class="fixed inset-0 z-40 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+      
+      <!-- 彈窗頂部標題與關閉 -->
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">🪄</span>
+          <h2 id="modalTitle" class="font-bold text-base sm:text-lg text-white">捕捉你的手繪作品</h2>
+        </div>
+        <button id="closeStudioBtn" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 transition">
+          ✕
+        </button>
+      </div>
+
+      <!-- 模式切換分頁（僅在第一步顯示） -->
+      <div id="captureTabs" class="px-5 pt-3 flex gap-2">
+        <button data-mode="camera" class="tab-btn flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold bg-sky-500 text-white transition">
+          📷 鏡頭影相
+        </button>
+        <button data-mode="sketch" class="tab-btn flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold bg-white/10 text-slate-300 hover:bg-white/15 transition">
+          🖌️ 螢幕手繪板
+        </button>
+        <button data-mode="upload" class="tab-btn flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold bg-white/10 text-slate-300 hover:bg-white/15 transition">
+          📁 上傳相片
+        </button>
+      </div>
+
+      <!-- 彈窗主要內容區 -->
+      <div class="p-4 sm:p-5 flex-1 overflow-y-auto flex flex-col items-center justify-center gap-4">
+        
+        <!-- A. 鏡頭取景區 -->
+        <div id="cameraView" class="w-full flex flex-col items-center gap-3">
+          <div class="relative w-full aspect-[4/3] bg-black rounded-2xl overflow-hidden border-2 border-white/15 flex items-center justify-center">
+            <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+            
+            <!-- 對準框與掃描線 -->
+            <div id="viewfinderOverlay" class="absolute inset-0 pointer-events-none flex items-center justify-center">
+              <div class="w-3/4 h-3/4 border-2 border-dashed border-sky-400/80 rounded-2xl relative">
+                <div class="scanner-beam"></div>
+                <span class="absolute -top-6 left-1/2 -translate-x-1/2 bg-slate-900/80 text-sky-300 text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                  將白紙上的圖案放喺框入面
+                </span>
+              </div>
+            </div>
+
+            <!-- 鏡頭錯誤/無權限提示 -->
+            <div id="cameraFallbackMsg" class="hidden absolute inset-0 bg-slate-900/95 p-5 flex flex-col items-center justify-center text-center gap-3">
+              <span class="text-4xl">📵</span>
+              <p class="text-sm text-slate-200 font-medium">未能開啟裝置鏡頭（請確認使用 HTTPS 網址並允許相機權限）</p>
+              <p class="text-xs text-slate-400">如果喺預覽視窗受限制，可先用「🖌️ 螢幕手繪板」或「📁 上傳相片」體驗！</p>
+              <button id="switchToSketchBtn" class="mt-1 bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold px-4 py-2 rounded-xl transition">
+                改用螢幕手繪板
+              </button>
+            </div>
+          </div>
+
+          <!-- 外置相機 / 多鏡頭選擇列 -->
+          <div id="cameraSelectorRow" class="hidden w-full flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+            <span class="text-xs text-slate-300 whitespace-nowrap">🎥 選擇鏡頭：</span>
+            <select id="cameraSelect" class="flex-1 bg-slate-800 text-white text-xs rounded-lg px-2.5 py-1.5 border border-white/15 outline-none truncate">
+              <option value="">預設鏡頭</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-3 w-full justify-center">
+            <button id="flipCameraBtn" class="bg-white/10 hover:bg-white/20 text-white p-3.5 rounded-2xl text-sm font-medium transition" title="切換前後鏡頭">
+              🔄 翻轉
+            </button>
+            <button id="snapPhotoBtn" class="flex-1 max-w-xs bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 active:scale-95 text-white font-bold py-3.5 px-6 rounded-2xl shadow-lg transition flex items-center justify-center gap-2">
+              <span class="text-lg">📸</span>
+              <span>影相並自動去背</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- B. 內置螢幕手繪板（模擬白紙繪圖，保證隨時可玩） -->
+        <div id="sketchView" class="hidden w-full flex flex-col items-center gap-3">
+          <div class="w-full flex items-center justify-between gap-2 bg-white/5 p-2 rounded-2xl">
+            <!-- 顏色選擇 -->
+            <div class="flex items-center gap-1.5" id="colorPalette">
+              <button data-color="#1e293b" class="color-dot w-7 h-7 rounded-full bg-slate-800 ring-2 ring-sky-400 scale-110 transition"></button>
+              <button data-color="#ef4444" class="color-dot w-7 h-7 rounded-full bg-red-500 transition"></button>
+              <button data-color="#f97316" class="color-dot w-7 h-7 rounded-full bg-orange-500 transition"></button>
+              <button data-color="#eab308" class="color-dot w-7 h-7 rounded-full bg-yellow-500 transition"></button>
+              <button data-color="#22c55e" class="color-dot w-7 h-7 rounded-full bg-green-500 transition"></button>
+              <button data-color="#0ea5e9" class="color-dot w-7 h-7 rounded-full bg-sky-500 transition"></button>
+              <button data-color="#a855f7" class="color-dot w-7 h-7 rounded-full bg-purple-500 transition"></button>
+              <button data-color="#ec4899" class="color-dot w-7 h-7 rounded-full bg-pink-500 transition"></button>
+            </div>
+            <!-- 清除畫布 -->
+            <button id="clearSketchBtn" class="bg-white/10 hover:bg-white/20 text-xs text-slate-200 px-3 py-1.5 rounded-xl transition">
+              🗑️ 重畫
+            </button>
+          </div>
+
+          <!-- 模擬白紙畫布 -->
+          <div class="relative w-full aspect-[4/3] bg-white rounded-2xl overflow-hidden shadow-inner border-2 border-slate-300">
+            <canvas id="sketchCanvas" class="w-full h-full touch-none cursor-crosshair"></canvas>
+            <span class="absolute bottom-2 right-3 text-[11px] text-slate-400 pointer-events-none">用手指或滑鼠喺白紙上畫公仔</span>
+          </div>
+
+          <button id="captureSketchBtn" class="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-95 text-white font-bold py-3.5 px-6 rounded-2xl shadow-lg transition flex items-center justify-center gap-2">
+            <span>✨</span>
+            <span>完成手繪，下一步去背！</span>
+          </button>
+        </div>
+
+        <!-- C. 上傳相片區 -->
+        <div id="uploadView" class="hidden w-full flex flex-col items-center gap-3">
+          <label for="fileInput" class="w-full aspect-[4/3] border-2 border-dashed border-sky-400/50 hover:border-sky-400 bg-white/5 hover:bg-white/10 rounded-2xl flex flex-col items-center justify-center gap-3 cursor-pointer transition p-6 text-center">
+            <span class="text-5xl">🖼️</span>
+            <p class="text-sm sm:text-base font-bold text-white">點擊選擇手繪相片</p>
+            <p class="text-xs text-slate-400">支援 JPG / PNG，建議白紙黑線或彩色箱頭筆手繪圖案</p>
+          </label>
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+        </div>
+
+        <!-- D. 去背微調與釋放確認區（第二步） -->
+        <div id="processView" class="hidden w-full flex flex-col items-center gap-4">
+          <div class="relative w-full aspect-[4/3] checkerboard rounded-2xl overflow-hidden border border-white/20 flex items-center justify-center p-4">
+            <canvas id="previewCanvas" class="max-w-full max-h-full object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.5)]"></canvas>
+            <!-- 自動偵測屬性標籤 -->
+            <div id="detectedTraitBadge" class="absolute top-3 left-3 bg-slate-900/85 backdrop-blur-md border border-white/15 px-3 py-1 rounded-full text-xs font-bold text-sky-300">
+              ✨ 奇幻精靈
+            </div>
+          </div>
+
+          <!-- 去背靈敏度滑桿 -->
+          <div class="w-full bg-white/5 border border-white/10 rounded-2xl p-3.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between text-xs sm:text-sm">
+              <span class="text-slate-300 font-medium">🪄 白紙去背靈敏度</span>
+              <span id="thresholdValue" class="text-sky-400 font-bold">55%</span>
+            </div>
+            <input id="thresholdSlider" type="range" min="15" max="90" value="55" class="w-full" />
+            <p class="text-[11px] text-slate-400">如果背景仲有灰色紙影，向右拉高；如果線條變淡，向左調低。</p>
+          </div>
+
+          <!-- 底部確認與返回按鈕 -->
+          <div class="w-full flex items-center gap-3">
+            <button id="retakeBtn" class="bg-white/10 hover:bg-white/20 text-slate-200 font-bold py-3.5 px-4 rounded-2xl text-sm transition">
+              ↩️ 重拍/重畫
+            </button>
+            <button id="releaseBtn" class="flex-1 bg-gradient-to-r from-pink-500 via-purple-500 to-indigo-500 hover:from-pink-400 hover:to-indigo-400 active:scale-95 text-white font-bold py-3.5 px-6 rounded-2xl shadow-[0_0_20px_rgba(168,85,247,0.5)] transition flex items-center justify-center gap-2 text-base">
+              <span>🚀</span>
+              <span>釋放到飄浮世界！</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 6. 圖鑑管理彈窗 ==================== -->
+  <div id="galleryModal" class="fixed inset-0 z-40 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <h2 class="font-bold text-base sm:text-lg text-white flex items-center gap-2">
+          <span>🎨</span> 飄浮世界夥伴圖鑑
+        </h2>
+        <button id="closeGalleryBtn" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 transition">
+          ✕
+        </button>
+      </div>
+      
+      <div id="galleryGrid" class="p-4 flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <!-- 動態生成夥伴卡片 -->
+      </div>
+
+      <div class="p-4 border-t border-white/10 flex justify-between items-center">
+        <span class="text-xs text-slate-400">點擊垃圾桶可收回指定公仔</span>
+        <button id="clearAllBtn" class="bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold px-3.5 py-2 rounded-xl transition">
+          清空全部
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 7. 核心遊戲與影像處理邏輯 ==================== -->
+  <script>
+    /**
+     * 1. Web Audio API 合成音效與療癒背景音樂系統（無需外部音檔，點擊即響）
+     */
+    class SoundFX {
+      constructor() {
+        this.enabled = true;
+        this.bgmEnabled = true;
+        this.bgmStarted = false;
+        this.bgmTimer = null;
+        this.bgmStep = 0;
+        this.ctx = null;
+        this.bgmMaster = null;
+        this.delayNode = null;
+        this.currentMood = 'sunny';
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) {
+            this.ctx = new AudioContext();
+            this.setupBGMGraph();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      setupBGMGraph() {
+        if (!this.ctx || this.bgmMaster) return;
+        this.bgmMaster = this.ctx.createGain();
+        this.bgmMaster.gain.value = this.bgmEnabled ? 0.22 : 0;
+
+        // 夢幻回音延遲效果器（營造飄浮空間感）
+        this.delayNode = this.ctx.createDelay();
+        this.delayNode.delayTime.value = 0.42;
+        const feedback = this.ctx.createGain();
+        feedback.gain.value = 0.34;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 1600;
+
+        this.delayNode.connect(filter);
+        filter.connect(feedback);
+        feedback.connect(this.delayNode);
+        filter.connect(this.bgmMaster);
+
+        this.bgmMaster.connect(this.ctx.destination);
+      }
+
+      ensureBGM() {
+        this.init();
+        if (!this.ctx || !this.bgmEnabled || this.bgmStarted) return;
+        this.bgmStarted = true;
+        this.scheduleBGMNote();
+      }
+
+      toggleBGM() {
+        this.init();
+        this.bgmEnabled = !this.bgmEnabled;
+        if (this.bgmMaster && this.ctx) {
+          this.bgmMaster.gain.setTargetAtTime(this.bgmEnabled ? 0.22 : 0.0001, this.ctx.currentTime, 0.25);
+        }
+        if (this.bgmEnabled && !this.bgmStarted) {
+          this.ensureBGM();
+        }
+        return this.bgmEnabled;
+      }
+
+      setMood(weatherId) {
+        this.currentMood = weatherId;
+      }
+
+      /**
+       * 療癒系八音盒與溫暖弦樂墊自動生成迴圈
+       */
+      scheduleBGMNote() {
+        if (!this.bgmStarted) return;
+
+        // 根據天氣微調五聲音階與節奏速度
+        const scales = {
+          sunny:  [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66], // 明亮大調五聲
+          sunset: [440.00, 523.25, 587.33, 659.25, 783.99, 880.00, 987.77],  // 溫暖晚霞五聲
+          rainy:  [392.00, 440.00, 523.25, 587.33, 659.25, 783.99, 880.00],  // 輕柔雨滴音階
+          night:  [329.63, 392.00, 440.00, 493.88, 587.33, 659.25, 783.99]   // 靜謐星夜音階
+        };
+        const chords = [
+          [261.63, 329.63, 392.00], // Cmaj
+          [220.00, 261.63, 329.63], // Am
+          [174.61, 220.00, 261.63], // Fmaj
+          [196.00, 246.94, 293.66]  // Gmaj
+        ];
+
+        if (this.ctx && this.bgmEnabled && this.bgmMaster) {
+          const now = this.ctx.currentTime;
+          const scale = scales[this.currentMood] || scales.sunny;
+
+          // 每 8 拍鋪一層極柔和嘅溫暖背景和弦墊
+          if (this.bgmStep % 8 === 0) {
+            const chord = chords[Math.floor(this.bgmStep / 8) % chords.length];
+            chord.forEach((freq) => {
+              const padOsc = this.ctx.createOscillator();
+              const padGain = this.ctx.createGain();
+              padOsc.type = 'sine';
+              padOsc.frequency.setValueAtTime(freq, now);
+
+              padGain.gain.setValueAtTime(0.0001, now);
+              padGain.gain.linearRampToValueAtTime(0.055, now + 1.1);
+              padGain.gain.exponentialRampToValueAtTime(0.0008, now + 4.4);
+
+              padOsc.connect(padGain);
+              padGain.connect(this.bgmMaster);
+              padOsc.start(now);
+              padOsc.stop(now + 4.5);
+            });
+          }
+
+          // 隨機彈奏清脆療癒嘅八音盒單音（偶爾留白更有呼吸感）
+          if (Math.random() > 0.22) {
+            const noteFreq = scale[Math.floor(Math.random() * scale.length)];
+            const bellOsc = this.ctx.createOscillator();
+            const bellGain = this.ctx.createGain();
+            bellOsc.type = 'triangle';
+            bellOsc.frequency.setValueAtTime(noteFreq, now);
+
+            bellGain.gain.setValueAtTime(0.0001, now);
+            bellGain.gain.linearRampToValueAtTime(0.11, now + 0.03);
+            bellGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.6);
+
+            bellOsc.connect(bellGain);
+            bellGain.connect(this.bgmMaster);
+            if (this.delayNode) bellGain.connect(this.delayNode);
+
+            bellOsc.start(now);
+            bellOsc.stop(now + 1.65);
+          }
+        }
+
+        this.bgmStep++;
+        const tempoMs = this.currentMood === 'night' || this.currentMood === 'rainy' ? 780 : 620;
+        this.bgmTimer = setTimeout(() => this.scheduleBGMNote(), tempoMs);
+      }
+
+      playTone(freq, type = 'sine', duration = 0.2, volume = 0.15, slideFreq = null) {
+        if (!this.enabled) return;
+        try {
+          this.init();
+          if (!this.ctx) return;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          if (slideFreq) {
+            osc.frequency.exponentialRampToValueAtTime(slideFreq, this.ctx.currentTime + duration);
+          }
+          gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + duration);
+        } catch (e) {
+          // 忽略瀏覽器音訊限制錯誤
+        }
+      }
+
+      playShutter() {
+        this.playTone(880, 'triangle', 0.08, 0.2, 440);
+        setTimeout(() => this.playTone(1320, 'sine', 0.12, 0.15), 60);
+      }
+
+      playPop() {
+        this.playTone(420, 'sine', 0.18, 0.18, 760);
+      }
+
+      playFeed() {
+        this.playTone(587.33, 'sine', 0.15, 0.12, 880);
+      }
+
+      playEat() {
+        this.playTone(659.25, 'triangle', 0.12, 0.15);
+        setTimeout(() => this.playTone(987.77, 'sine', 0.22, 0.18), 80);
+      }
+
+      playRelease() {
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((n, i) => {
+          setTimeout(() => this.playTone(n, 'sine', 0.3, 0.16), i * 75);
+        });
+      }
+
+      playBreeze() {
+        this.playTone(260, 'sine', 0.5, 0.12, 520);
+      }
+    }
+
+    const sfx = new SoundFX();
+
+    /**
+     * 顯示自訂通知訊息（取代 alert）
+     */
+    function showToast(msg, icon = '✨') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'bg-slate-900/90 backdrop-blur-md border border-white/20 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 transition-all duration-300 opacity-0 translate-y-[-10px]';
+      toast.innerHTML = `<span>${icon}</span><span>${msg}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('opacity-0', 'translate-y-[-10px]');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-[-10px]');
+        setTimeout(() => toast.remove(), 300);
+      }, 2600);
+    }
+
+    /**
+     * 2. 影像處理引擎：白紙去背、色彩增強、自動裁切邊界與 3D 立體化
+     */
+    class ImageProcessor {
+      static process(source, thresholdPercent = 55) {
+        const maxDim = 640;
+        let srcW = source.videoWidth || source.naturalWidth || source.width;
+        let srcH = source.videoHeight || source.naturalHeight || source.height;
+        if (!srcW || !srcH) return null;
+
+        const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+        const w = Math.round(srcW * scale);
+        const h = Math.round(srcH * scale);
+
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = w;
+        tempCanvas.height = h;
+        const ctx = tempCanvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(source, 0, 0, w, h);
+
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+
+        const brightnessCutoff = 255 - (thresholdPercent * 1.65);
+        const featherZone = 24;
+
+        let minX = w, minY = h, maxX = 0, maxY = 0;
+        let hasContent = false;
+        let sumR = 0, sumG = 0, sumB = 0, colorCount = 0;
+
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const idx = (y * w + x) * 4;
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            const a = data[idx + 3];
+
+            if (a < 20) continue;
+
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const maxC = Math.max(r, g, b);
+            const minC = Math.min(r, g, b);
+            const sat = maxC - minC;
+            const paperScore = lum - sat * 0.65;
+
+            if (paperScore > brightnessCutoff) {
+              data[idx + 3] = 0;
+            } else if (paperScore > brightnessCutoff - featherZone) {
+              const alphaRatio = (brightnessCutoff - paperScore) / featherZone;
+              data[idx + 3] = Math.round(255 * alphaRatio);
+            } else {
+              const boost = 1.15;
+              const avg = (r + g + b) / 3;
+              data[idx] = Math.min(255, Math.max(0, avg + (r - avg) * boost - 8));
+              data[idx + 1] = Math.min(255, Math.max(0, avg + (g - avg) * boost - 8));
+              data[idx + 2] = Math.min(255, Math.max(0, avg + (b - avg) * boost - 8));
+              data[idx + 3] = 255;
+
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              hasContent = true;
+
+              if (sat > 30) {
+                sumR += r;
+                sumG += g;
+                sumB += b;
+                colorCount++;
+              }
+            }
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+
+        if (!hasContent || (maxX - minX < 8) || (maxY - minY < 8)) {
+          return {
+            canvas: tempCanvas,
+            trait: '☁️ 隱形雲朵精靈',
+            empty: true
+          };
+        }
+
+        const pad = 8;
+        minX = Math.max(0, minX - pad);
+        minY = Math.max(0, minY - pad);
+        maxX = Math.min(w - 1, maxX + pad);
+        maxY = Math.min(h - 1, maxY + pad);
+
+        const cropW = maxX - minX + 1;
+        const cropH = maxY - minY + 1;
+
+        const croppedCanvas = document.createElement('canvas');
+        croppedCanvas.width = cropW;
+        croppedCanvas.height = cropH;
+        const cropCtx = croppedCanvas.getContext('2d');
+        cropCtx.drawImage(tempCanvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+
+        const styledCanvas = ImageProcessor.apply3DStyle(croppedCanvas);
+
+        let trait = '✨ 墨水星辰精靈';
+        if (colorCount > 20) {
+          const avgR = sumR / colorCount;
+          const avgG = sumG / colorCount;
+          const avgB = sumB / colorCount;
+          if (avgR > avgG + 35 && avgR > avgB + 35) trait = '🔥 活力火焰精靈';
+          else if (avgB > avgR + 25 && avgB > avgG + 10) trait = '💧 深海波浪精靈';
+          else if (avgG > avgR + 20 && avgG > avgB + 20) trait = '🌿 森林微風精靈';
+          else if (avgR > 180 && avgG > 160 && avgB < 120) trait = '⚡ 閃電光輝精靈';
+          else trait = '🌈 彩虹夢幻精靈';
+        }
+
+        return {
+          canvas: styledCanvas,
+          trait,
+          empty: false
+        };
+      }
+
+      /**
+       * 為去背手繪圖案加入 3D 立體高光位、內陰影、表面光澤與外投影
+       */
+      static apply3DStyle(srcCanvas) {
+        const pad = 14;
+        const w = srcCanvas.width + pad * 2;
+        const h = srcCanvas.height + pad * 2;
+
+        // 1. 左上角立體高光遮罩
+        const hiMask = document.createElement('canvas');
+        hiMask.width = w;
+        hiMask.height = h;
+        const hiCtx = hiMask.getContext('2d');
+        hiCtx.drawImage(srcCanvas, pad, pad);
+        hiCtx.globalCompositeOperation = 'source-in';
+        hiCtx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        hiCtx.fillRect(0, 0, w, h);
+        hiCtx.globalCompositeOperation = 'destination-out';
+        hiCtx.drawImage(srcCanvas, pad + 3.5, pad + 3.5);
+
+        // 2. 右下角立體內陰影遮罩
+        const shMask = document.createElement('canvas');
+        shMask.width = w;
+        shMask.height = h;
+        const shCtx = shMask.getContext('2d');
+        shCtx.drawImage(srcCanvas, pad, pad);
+        shCtx.globalCompositeOperation = 'source-in';
+        shCtx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+        shCtx.fillRect(0, 0, w, h);
+        shCtx.globalCompositeOperation = 'destination-out';
+        shCtx.drawImage(srcCanvas, pad - 4, pad - 4);
+
+        // 3. 表面柔和光澤層
+        const sheenCanvas = document.createElement('canvas');
+        sheenCanvas.width = w;
+        sheenCanvas.height = h;
+        const sCtx = sheenCanvas.getContext('2d');
+        sCtx.drawImage(srcCanvas, pad, pad);
+        sCtx.globalCompositeOperation = 'source-in';
+        const sheenGrad = sCtx.createLinearGradient(0, 0, w * 0.85, h * 0.85);
+        sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+        sheenGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.04)');
+        sheenGrad.addColorStop(1, 'rgba(15, 23, 42, 0.14)');
+        sCtx.fillStyle = sheenGrad;
+        sCtx.fillRect(0, 0, w, h);
+
+        // 4. 合成最終立體畫布
+        const out = document.createElement('canvas');
+        out.width = w;
+        out.height = h;
+        const ctx = out.getContext('2d');
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.36)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetX = 3;
+        ctx.shadowOffsetY = 7;
+        ctx.drawImage(srcCanvas, pad, pad);
+        ctx.restore();
+
+        ctx.drawImage(srcCanvas, pad, pad);
+        ctx.drawImage(shMask, 0, 0);
+        ctx.drawImage(hiMask, 0, 0);
+        ctx.drawImage(sheenCanvas, 0, 0);
+
+        return out;
+      }
+    }
+
+    /**
+     * 3. 星光飼料與特效粒子類別
+     */
+    class StarTreat {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.life = 540; // 約 9 秒後自然消散
+        this.phase = Math.random() * Math.PI * 2;
+      }
+
+      update(worldH) {
+        this.life--;
+        this.phase += 0.08;
+        this.y += Math.sin(this.phase) * 0.35;
+        if (this.y > worldH - 120) this.y = worldH - 120;
+      }
+
+      draw(ctx) {
+        const pulse = 1 + Math.sin(this.phase * 1.5) * 0.18;
+        const alpha = Math.min(1, this.life / 60);
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.scale(pulse, pulse);
+        ctx.globalAlpha = alpha;
+
+        // 外圍光暈
+        const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+        halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+        halo.addColorStop(0.5, 'rgba(250, 204, 21, 0.35)');
+        halo.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 四角星形
+        ctx.rotate(this.phase * 0.4);
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const r = i % 2 === 0 ? 10 : 4;
+          const a = (i * Math.PI) / 4;
+          if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    class Particle {
+      constructor(x, y, color = '#fde047', emoji = null) {
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        this.emoji = emoji;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.2 + Math.random() * 3.2;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed - 0.8;
+        this.alpha = 1;
+        this.size = 3 + Math.random() * 4;
+      }
+
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy += 0.04;
+        this.alpha -= 0.024;
+      }
+
+      draw(ctx) {
+        if (this.alpha <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, this.alpha);
+        if (this.emoji) {
+          ctx.font = '18px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(this.emoji, this.x, this.y);
+        } else {
+          ctx.fillStyle = this.color;
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    /**
+     * 4. 飄浮生物與天空氣象物理類別
+     */
+    class FloatingCreature {
+      constructor(id, imageCanvas, trait, worldW, worldH) {
+        this.id = id;
+        this.image = imageCanvas;
+        this.trait = trait;
+
+        const targetSize = Math.min(worldW, worldH) * (0.16 + Math.random() * 0.06);
+        const clampedTarget = Math.max(75, Math.min(145, targetSize));
+        const ratio = imageCanvas.width / imageCanvas.height;
+
+        if (ratio >= 1) {
+          this.width = clampedTarget;
+          this.height = clampedTarget / ratio;
+        } else {
+          this.height = clampedTarget;
+          this.width = clampedTarget * ratio;
+        }
+
+        this.x = worldW * (0.2 + Math.random() * 0.6);
+        this.y = worldH * (0.25 + Math.random() * 0.5);
+
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 0.45 + Math.random() * 0.55;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+
+        this.phase = Math.random() * Math.PI * 2;
+        this.bobSpeed = 0.025 + Math.random() * 0.015;
+        this.bobAmp = 8 + Math.random() * 8;
+        this.swayAmp = 0.08 + Math.random() * 0.08;
+
+        this.wavePhase = Math.random() * Math.PI * 2;
+        this.waveFreq = 4.6 + Math.random() * 1.8;
+        this.waveAmp = 3.2 + Math.random() * 2.2;
+
+        this.scale = 0.1;
+        this.targetScale = 1;
+        this.spinVelocity = 0;
+        this.extraAngle = 0;
+        this.happyTimer = 0;
+      }
+
+      containsPoint(px, py) {
+        const halfW = this.width * 0.55;
+        const halfH = this.height * 0.55;
+        return Math.abs(px - this.x) <= halfW && Math.abs(py - this.y) <= halfH;
+      }
+
+      poke(px, py) {
+        sfx.playPop();
+        this.happyTimer = 34;
+        this.spinVelocity = (Math.random() > 0.5 ? 1 : -1) * 0.32;
+        const dx = this.x - px;
+        const dy = this.y - py;
+        const dist = Math.hypot(dx, dy) || 1;
+        this.vx += (dx / dist) * 3.5;
+        this.vy += (dy / dist) * 3.5 - 1.2;
+      }
+
+      update(worldW, worldH, treats, creatures, onEatTreat) {
+        this.phase += this.bobSpeed;
+        const speedNow = Math.hypot(this.vx, this.vy);
+        this.wavePhase += 0.065 + speedNow * 0.045 + (this.happyTimer > 0 ? 0.09 : 0);
+
+        this.scale += (this.targetScale - this.scale) * 0.12;
+        if (this.happyTimer > 0) {
+          this.happyTimer--;
+          this.targetScale = 1.15;
+        } else {
+          this.targetScale = 1.0;
+        }
+
+        this.extraAngle += this.spinVelocity;
+        this.spinVelocity *= 0.92;
+
+        let nearestTreat = null;
+        let minDist = 280;
+        for (const t of treats) {
+          const dx = t.x - this.x;
+          const dy = t.y - this.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < minDist) {
+            minDist = dist;
+            nearestTreat = t;
+          }
+        }
+
+        if (nearestTreat) {
+          const dx = nearestTreat.x - this.x;
+          const dy = nearestTreat.y - this.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          this.vx += (dx / dist) * 0.08;
+          this.vy += (dy / dist) * 0.08;
+
+          if (dist < Math.max(this.width, this.height) * 0.45) {
+            onEatTreat(nearestTreat, this);
+          }
+        } else {
+          const currentSpeed = Math.hypot(this.vx, this.vy);
+          if (currentSpeed > 1.4) {
+            this.vx *= 0.97;
+            this.vy *= 0.97;
+          } else if (currentSpeed < 0.35) {
+            this.vx *= 1.03;
+            this.vy *= 1.03;
+          }
+        }
+
+        for (const other of creatures) {
+          if (other.id === this.id) continue;
+          const dx = this.x - other.x;
+          const dy = this.y - other.y;
+          const dist = Math.hypot(dx, dy);
+          const minSep = (this.width + other.width) * 0.42;
+          if (dist > 0 && dist < minSep) {
+            const push = (minSep - dist) * 0.004;
+            this.vx += (dx / dist) * push;
+            this.vy += (dy / dist) * push;
+          }
+        }
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        const marginX = this.width * 0.5 + 16;
+        const topBound = 85 + this.height * 0.4;
+        const bottomBound = worldH - 115 - this.height * 0.4;
+
+        if (this.x < marginX) {
+          this.x = marginX;
+          this.vx = Math.abs(this.vx) * 0.9;
+        } else if (this.x > worldW - marginX) {
+          this.x = worldW - marginX;
+          this.vx = -Math.abs(this.vx) * 0.9;
+        }
+
+        if (this.y < topBound) {
+          this.y = topBound;
+          this.vy = Math.abs(this.vy) * 0.9;
+        } else if (this.y > Math.max(topBound + 50, bottomBound)) {
+          this.y = Math.max(topBound + 50, bottomBound);
+          this.vy = -Math.abs(this.vy) * 0.9;
+        }
+      }
+
+      draw(ctx, rimGlowColor = 'rgba(255, 255, 255, 0.55)') {
+        const bobOffsetY = Math.sin(this.phase) * this.bobAmp;
+        const swayAngle = Math.sin(this.phase * 0.8) * this.swayAmp + this.extraAngle;
+        const flipX = this.vx < -0.15 ? -1 : 1;
+
+        const breatheX = 1 + Math.sin(this.phase * 1.4) * 0.035;
+        const breatheY = 1 - Math.sin(this.phase * 1.4) * 0.035;
+
+        ctx.save();
+        ctx.translate(this.x, this.y + bobOffsetY);
+        ctx.rotate(swayAngle);
+        ctx.scale(this.scale * flipX * breatheX, this.scale * breatheY);
+
+        ctx.shadowColor = rimGlowColor;
+        ctx.shadowBlur = 18;
+
+        const slices = 20;
+        const srcW = this.image.width;
+        const srcH = this.image.height;
+        const boost = this.happyTimer > 0 ? 1.75 : 1.0;
+
+        for (let i = 0; i < slices; i++) {
+          const t0 = i / slices;
+          const t1 = (i + 1) / slices;
+          const sx = t0 * srcW;
+          const sw = (t1 - t0) * srcW;
+
+          const dx = -this.width / 2 + t0 * this.width;
+          const dw = (t1 - t0) * this.width + 0.7;
+
+          const tailFactor = 0.35 + 0.65 * t0;
+          const waveY = Math.sin(this.wavePhase + t0 * this.waveFreq) * this.waveAmp * boost * tailFactor;
+          const localStretchY = 1 + Math.cos(this.wavePhase * 1.2 + t0 * 4.2) * 0.04;
+          const destH = this.height * localStretchY;
+          const dy = -destH / 2 + waveY;
+
+          ctx.drawImage(
+            this.image,
+            sx, 0, sw, srcH,
+            dx, dy, dw, destH
+          );
+        }
+
+        ctx.restore();
+      }
+    }
+
+    /**
+     * 天氣主題設定表
+     */
+    const WEATHER_THEMES = [
+      {
+        id: 'sunny',
+        icon: '☀️',
+        label: '晴空彩虹',
+        skyTop: [41, 148, 242],
+        skyMid: [110, 198, 255],
+        skyBot: [219, 244, 255],
+        cloudTop: '#ffffff',
+        cloudMid: '#f8fafc',
+        cloudShadow: '#bae6fd',
+        cloudHighlight: 'rgba(255, 255, 255, 0.85)',
+        cloudDropShadow: 'rgba(14, 116, 144, 0.14)',
+        rainbowAlpha: 0.42,
+        rainAlpha: 0,
+        starAlpha: 0,
+        sunAlpha: 1,
+        moonAlpha: 0,
+        rimGlow: 'rgba(255, 251, 235, 0.7)'
+      },
+      {
+        id: 'sunset',
+        icon: '🌅',
+        label: '夢幻晚霞',
+        skyTop: [55, 48, 138],
+        skyMid: [219, 84, 128],
+        skyBot: [253, 186, 116],
+        cloudTop: '#fff1f2',
+        cloudMid: '#fed7aa',
+        cloudShadow: '#f472b6',
+        cloudHighlight: 'rgba(254, 240, 138, 0.65)',
+        cloudDropShadow: 'rgba(131, 24, 67, 0.2)',
+        rainbowAlpha: 0.12,
+        rainAlpha: 0,
+        starAlpha: 0.35,
+        sunAlpha: 0.85,
+        moonAlpha: 0,
+        rimGlow: 'rgba(253, 186, 116, 0.75)'
+      },
+      {
+        id: 'rainy',
+        icon: '🌦️',
+        label: '彩虹微雨',
+        skyTop: [45, 68, 99],
+        skyMid: [82, 113, 148],
+        skyBot: [148, 179, 206],
+        cloudTop: '#e2e8f0',
+        cloudMid: '#94a3b8',
+        cloudShadow: '#475569',
+        cloudHighlight: 'rgba(255, 255, 255, 0.45)',
+        cloudDropShadow: 'rgba(15, 23, 42, 0.24)',
+        rainbowAlpha: 0.68,
+        rainAlpha: 0.55,
+        starAlpha: 0,
+        sunAlpha: 0.2,
+        moonAlpha: 0,
+        rimGlow: 'rgba(186, 230, 253, 0.55)'
+      },
+      {
+        id: 'night',
+        icon: '🌙',
+        label: '奇幻星夜',
+        skyTop: [10, 16, 38],
+        skyMid: [27, 36, 82],
+        skyBot: [52, 65, 128],
+        cloudTop: '#cbd5e1',
+        cloudMid: '#64748b',
+        cloudShadow: '#312e81',
+        cloudHighlight: 'rgba(224, 242, 254, 0.35)',
+        cloudDropShadow: 'rgba(9, 13, 22, 0.45)',
+        rainbowAlpha: 0,
+        rainAlpha: 0,
+        starAlpha: 0.95,
+        sunAlpha: 0,
+        moonAlpha: 1,
+        rimGlow: 'rgba(165, 180, 252, 0.6)'
+      }
+    ];
+
+    /**
+     * 立體多層次雲朵類別
+     */
+    class VolumetricCloud {
+      constructor(worldW, worldH, layer = 1, forcedStyle = null) {
+        this.layer = layer;
+        this.forcedStyle = forcedStyle;
+        this.bobPhase = Math.random() * Math.PI * 2;
+        this.bobSpeed = 0.012 + Math.random() * 0.012;
+        this.reset(worldW, worldH, true);
+      }
+
+      reset(worldW, worldH, initial = false) {
+        const styles = ['cumulus', 'elongated', 'twinPeak', 'whimsical'];
+        this.style = this.forcedStyle || styles[Math.floor(Math.random() * styles.length)];
+
+        const scale = this.layer === 1 ? (0.82 + Math.random() * 0.5) : (0.42 + Math.random() * 0.32);
+        this.baseRadius = 32 * scale;
+        this.speedX = (this.layer === 1 ? 0.25 : 0.11) * (0.75 + Math.random() * 0.5);
+        this.y = worldH * (this.layer === 1 ? (0.11 + Math.random() * 0.48) : (0.16 + Math.random() * 0.44));
+        this.x = initial ? Math.random() * (worldW + 360) - 180 : -this.baseRadius * 5.2;
+        this.flip = Math.random() > 0.5 ? 1 : -1;
+
+        const r = this.baseRadius;
+        this.puffs = [];
+        this.baseBar = null;
+
+        if (this.style === 'elongated') {
+          const count = 6 + Math.floor(Math.random() * 3);
+          const span = r * 4.4;
+          for (let i = 0; i < count; i++) {
+            const t = i / (count - 1) - 0.5;
+            const arch = 1 - Math.pow(t * 1.75, 2);
+            const puffR = r * (0.45 + Math.max(0.1, arch) * (0.48 + Math.random() * 0.25));
+            this.puffs.push({
+              dx: t * span * this.flip,
+              dy: -arch * r * 0.28 + (Math.random() - 0.5) * r * 0.15,
+              r: puffR
+            });
+          }
+          this.baseBar = { x: -span * 0.48, y: -r * 0.02, w: span * 0.96, h: r * 0.68, rad: r * 0.34 };
+        } else if (this.style === 'twinPeak') {
+          this.puffs = [
+            { dx: -r * 1.55 * this.flip, dy: r * 0.22, r: r * 0.65 },
+            { dx: -r * 0.85 * this.flip, dy: -r * 0.35, r: r * 1.05 },
+            { dx: -r * 0.05 * this.flip, dy: r * 0.02, r: r * 0.72 },
+            { dx: r * 0.75 * this.flip, dy: -r * 0.22, r: r * 0.88 },
+            { dx: r * 1.48 * this.flip, dy: r * 0.24, r: r * 0.62 }
+          ];
+          this.baseBar = { x: -r * 1.6, y: -r * 0.02, w: r * 3.2, h: r * 0.88, rad: r * 0.44 };
+        } else if (this.style === 'whimsical') {
+          this.puffs = [
+            { dx: -r * 0.95 * this.flip, dy: r * 0.15, r: r * 0.68 },
+            { dx: -r * 0.25 * this.flip, dy: -r * 0.32, r: r * 0.96 },
+            { dx: r * 0.52 * this.flip, dy: -r * 0.12, r: r * 0.78 },
+            { dx: r * 1.05 * this.flip, dy: r * 0.22, r: r * 0.52 }
+          ];
+          this.baseBar = { x: -r * 1.05, y: 0, w: r * 2.15, h: r * 0.78, rad: r * 0.39 };
+        } else {
+          this.puffs = [
+            { dx: -r * 1.5 * this.flip, dy: r * 0.24, r: r * 0.68 },
+            { dx: -r * 0.75 * this.flip, dy: -r * 0.14, r: r * 0.92 },
+            { dx: r * 0.05 * this.flip, dy: -r * 0.44, r: r * 1.18 },
+            { dx: r * 0.88 * this.flip, dy: -r * 0.1, r: r * 0.85 },
+            { dx: r * 1.55 * this.flip, dy: r * 0.26, r: r * 0.64 }
+          ];
+          this.baseBar = { x: -r * 1.6, y: -r * 0.04, w: r * 3.2, h: r * 0.95, rad: r * 0.46 };
+        }
+
+        this.wisps = [];
+        if (Math.random() > 0.35) {
+          const side = Math.random() > 0.5 ? 1 : -1;
+          this.wisps.push({
+            dx: side * r * (2.1 + Math.random() * 0.8),
+            dy: (Math.random() - 0.3) * r * 0.5,
+            r: r * (0.24 + Math.random() * 0.14)
+          });
+        }
+      }
+
+      update(worldW, worldH) {
+        this.x += this.speedX;
+        this.bobPhase += this.bobSpeed;
+        if (this.x - this.baseRadius * 3.6 > worldW) {
+          this.reset(worldW, worldH, false);
+        }
+      }
+
+      draw(ctx, palette) {
+        const floatY = Math.sin(this.bobPhase) * (this.layer === 1 ? 4 : 2);
+        ctx.save();
+        ctx.translate(this.x, this.y + floatY);
+        ctx.globalAlpha = this.layer === 1 ? 0.92 : 0.58;
+
+        const traceCloudPath = (offsetX = 0, offsetY = 0) => {
+          ctx.beginPath();
+          for (const p of this.puffs) {
+            ctx.moveTo(p.dx + offsetX + p.r, p.dy + offsetY);
+            ctx.arc(p.dx + offsetX, p.dy + offsetY, p.r, 0, Math.PI * 2);
+          }
+          if (this.baseBar) {
+            ctx.roundRect(
+              this.baseBar.x + offsetX,
+              this.baseBar.y + offsetY,
+              this.baseBar.w,
+              this.baseBar.h,
+              this.baseBar.rad
+            );
+          }
+          for (const w of this.wisps) {
+            ctx.moveTo(w.dx + offsetX + w.r, w.dy + offsetY);
+            ctx.arc(w.dx + offsetX, w.dy + offsetY, w.r, 0, Math.PI * 2);
+          }
+        };
+
+        traceCloudPath(4, 10);
+        ctx.fillStyle = palette.cloudDropShadow;
+        ctx.fill();
+
+        traceCloudPath(0, 0);
+        const grad = ctx.createLinearGradient(0, -this.baseRadius * 1.45, 0, this.baseRadius * 0.95);
+        grad.addColorStop(0, palette.cloudTop);
+        grad.addColorStop(0.58, palette.cloudMid);
+        grad.addColorStop(1, palette.cloudShadow);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.clip();
+        for (const p of this.puffs) {
+          const puffHi = ctx.createRadialGradient(
+            p.dx - p.r * 0.25,
+            p.dy - p.r * 0.35,
+            p.r * 0.08,
+            p.dx,
+            p.dy,
+            p.r * 1.05
+          );
+          puffHi.addColorStop(0, palette.cloudHighlight);
+          puffHi.addColorStop(1, 'transparent');
+          ctx.fillStyle = puffHi;
+          ctx.beginPath();
+          ctx.arc(p.dx, p.dy, p.r * 1.05, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+    }
+
+    /**
+     * 5. 主應用程式控制器
+     */
+    class SketchFloatApp {
+      constructor() {
+        this.canvas = document.getElementById('worldCanvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.width = window.innerWidth;
+        this.height = window.innerHeight;
+
+        this.creatures = [];
+        this.treats = [];
+        this.particles = [];
+        this.clouds = [];
+        this.raindrops = [];
+        this.nightStars = [];
+        this.score = 0;
+        this.nextId = 1;
+
+        this.weatherIndex = 0;
+        this.weatherTimer = 0;
+        this.curSkyTop = [...WEATHER_THEMES[0].skyTop];
+        this.curSkyMid = [...WEATHER_THEMES[0].skyMid];
+        this.curSkyBot = [...WEATHER_THEMES[0].skyBot];
+        this.curRainbowAlpha = WEATHER_THEMES[0].rainbowAlpha;
+        this.curRainAlpha = WEATHER_THEMES[0].rainAlpha;
+        this.curStarAlpha = WEATHER_THEMES[0].starAlpha;
+        this.curSunAlpha = WEATHER_THEMES[0].sunAlpha;
+        this.curMoonAlpha = WEATHER_THEMES[0].moonAlpha;
+        this.sunRayAngle = 0;
+
+        this.cameraStream = null;
+        this.facingMode = 'environment';
+        this.selectedDeviceId = '';
+        this.rawCaptureCanvas = document.createElement('canvas');
+        this.processedResult = null;
+        this.currentMode = 'camera';
+
+        this.sketchCanvas = document.getElementById('sketchCanvas');
+        this.sketchCtx = this.sketchCanvas.getContext('2d');
+        this.isDrawing = false;
+        this.brushColor = '#1e293b';
+
+        this.initResize();
+        this.initSkyElements();
+        this.bindEvents();
+        this.spawnStarterCreatures();
+      }
+
+      initResize() {
+        const updateSize = () => {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          this.width = window.innerWidth;
+          this.height = window.innerHeight;
+          this.canvas.width = this.width * dpr;
+          this.canvas.height = this.height * dpr;
+          this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        updateSize();
+        window.addEventListener('resize', updateSize);
+      }
+
+      initSkyElements() {
+        const styles = ['cumulus', 'elongated', 'twinPeak', 'whimsical'];
+        this.clouds = [
+          ...Array.from({ length: 5 }, (_, i) => new VolumetricCloud(this.width, this.height, 0, styles[i % styles.length])),
+          ...Array.from({ length: 6 }, (_, i) => new VolumetricCloud(this.width, this.height, 1, styles[(i + 1) % styles.length]))
+        ];
+
+        this.raindrops = Array.from({ length: 65 }, () => ({
+          x: Math.random() * this.width,
+          y: Math.random() * this.height,
+          len: 12 + Math.random() * 14,
+          speedY: 8 + Math.random() * 5,
+          speedX: -1.8
+        }));
+
+        this.nightStars = Array.from({ length: 45 }, () => ({
+          x: Math.random() * this.width,
+          y: Math.random() * this.height * 0.65,
+          r: 1 + Math.random() * 2.2,
+          phase: Math.random() * Math.PI * 2
+        }));
+      }
+
+      cycleWeather(manual = true) {
+        this.weatherIndex = (this.weatherIndex + 1) % WEATHER_THEMES.length;
+        this.weatherTimer = 0;
+        const theme = WEATHER_THEMES[this.weatherIndex];
+        sfx.setMood(theme.id);
+        document.getElementById('weatherIcon').textContent = theme.icon;
+        document.getElementById('weatherLabel').textContent = theme.label;
+        if (manual) {
+          sfx.playBreeze();
+          showToast(`天氣轉變為：${theme.label}`, theme.icon);
+        }
+      }
+
+      spawnStarterCreatures() {
+        // 示範 1：手繪風格水母
+        const c1 = document.createElement('canvas');
+        c1.width = 160;
+        c1.height = 180;
+        const ctx1 = c1.getContext('2d');
+        ctx1.lineCap = 'round';
+        ctx1.lineJoin = 'round';
+        ctx1.fillStyle = '#f472b6';
+        ctx1.strokeStyle = '#1e293b';
+        ctx1.lineWidth = 5;
+        ctx1.beginPath();
+        ctx1.arc(80, 75, 52, Math.PI, 0, false);
+        ctx1.quadraticCurveTo(132, 95, 80, 90);
+        ctx1.quadraticCurveTo(28, 95, 28, 75);
+        ctx1.fill();
+        ctx1.stroke();
+        ctx1.fillStyle = '#1e293b';
+        ctx1.beginPath();
+        ctx1.arc(63, 66, 4.5, 0, Math.PI * 2);
+        ctx1.arc(97, 66, 4.5, 0, Math.PI * 2);
+        ctx1.fill();
+        ctx1.strokeStyle = '#0ea5e9';
+        ctx1.lineWidth = 4.5;
+        [48, 70, 92, 112].forEach((tx, idx) => {
+          ctx1.beginPath();
+          ctx1.moveTo(tx, 92);
+          ctx1.bezierCurveTo(tx - 10, 120, tx + 12, 140, tx + (idx % 2 === 0 ? -5 : 6), 165);
+          ctx1.stroke();
+        });
+        this.addCreature(ImageProcessor.apply3DStyle(c1), '💧 示範水母精靈', true);
+
+        // 示範 2：手繪風格小飛魚
+        const c2 = document.createElement('canvas');
+        c2.width = 180;
+        c2.height = 130;
+        const ctx2 = c2.getContext('2d');
+        ctx2.lineCap = 'round';
+        ctx2.lineJoin = 'round';
+        ctx2.fillStyle = '#facc15';
+        ctx2.strokeStyle = '#1e293b';
+        ctx2.lineWidth = 5;
+        ctx2.beginPath();
+        ctx2.ellipse(95, 65, 55, 36, 0, 0, Math.PI * 2);
+        ctx2.fill();
+        ctx2.stroke();
+        ctx2.fillStyle = '#fb923c';
+        ctx2.beginPath();
+        ctx2.moveTo(42, 65);
+        ctx2.lineTo(14, 38);
+        ctx2.lineTo(22, 65);
+        ctx2.lineTo(14, 92);
+        ctx2.closePath();
+        ctx2.fill();
+        ctx2.stroke();
+        ctx2.fillStyle = '#1e293b';
+        ctx2.beginPath();
+        ctx2.arc(125, 56, 4.5, 0, Math.PI * 2);
+        ctx2.fill();
+        ctx2.beginPath();
+        ctx2.arc(122, 70, 8, 0.1 * Math.PI, 0.85 * Math.PI);
+        ctx2.stroke();
+        this.addCreature(ImageProcessor.apply3DStyle(c2), '⚡ 示範小金魚', true);
+      }
+
+      addCreature(imageCanvas, trait, silent = false) {
+        const creature = new FloatingCreature(this.nextId++, imageCanvas, trait, this.width, this.height);
+        this.creatures.push(creature);
+        this.updateHUD();
+
+        if (!silent) {
+          sfx.playRelease();
+          for (let i = 0; i < 18; i++) {
+            this.particles.push(new Particle(creature.x, creature.y, '#a855f7'));
+          }
+          showToast(`${trait} 加入咗飄浮世界！`, '🎉');
+        }
+      }
+
+      updateHUD() {
+        document.getElementById('creatureCount').textContent = this.creatures.length;
+        document.getElementById('starScore').textContent = this.score;
+      }
+
+      bindEvents() {
+        // 1. 主畫布互動
+        const handleWorldTap = (clientX, clientY) => {
+          sfx.ensureBGM();
+          for (let i = this.creatures.length - 1; i >= 0; i--) {
+            const c = this.creatures[i];
+            if (c.containsPoint(clientX, clientY)) {
+              c.poke(clientX, clientY);
+              for (let k = 0; k < 5; k++) {
+                this.particles.push(new Particle(c.x, c.y, '#f472b6', k === 0 ? '💖' : null));
+              }
+              return;
+            }
+          }
+
+          if (this.treats.length >= 12) this.treats.shift();
+          this.treats.push(new StarTreat(clientX, clientY));
+          sfx.playFeed();
+          for (let k = 0; k < 6; k++) {
+            this.particles.push(new Particle(clientX, clientY, '#fde047'));
+          }
+        };
+
+        this.canvas.addEventListener('pointerdown', (e) => {
+          handleWorldTap(e.clientX, e.clientY);
+        });
+
+        // 2. 頂部工具列按鈕
+        document.getElementById('weatherBtn').addEventListener('click', () => {
+          sfx.ensureBGM();
+          this.cycleWeather(true);
+        });
+
+        document.getElementById('breezeBtn').addEventListener('click', () => {
+          sfx.ensureBGM();
+          sfx.playBreeze();
+          this.creatures.forEach((c) => {
+            c.vx += (Math.random() - 0.5) * 6;
+            c.vy += -2 - Math.random() * 3;
+            c.spinVelocity = (Math.random() - 0.5) * 0.4;
+          });
+          for (let i = 0; i < 20; i++) {
+            this.particles.push(new Particle(Math.random() * this.width, this.height * 0.8, '#ffffff'));
+          }
+          showToast('吹起一陣奇幻微風！', '🍃');
+        });
+
+        document.getElementById('bgmBtn').addEventListener('click', () => {
+          const isOn = sfx.toggleBGM();
+          document.getElementById('bgmIcon').textContent = isOn ? '🎵' : '🔇';
+          showToast(isOn ? '療癒背景音樂已開啟' : '背景音樂已暫停', isOn ? '🎵' : '🔇');
+        });
+
+        document.getElementById('soundBtn').addEventListener('click', () => {
+          sfx.enabled = !sfx.enabled;
+          document.getElementById('soundIcon').textContent = sfx.enabled ? '🔊' : '🔇';
+          showToast(sfx.enabled ? '互動音效已開啟' : '互動音效已靜音', sfx.enabled ? '🔊' : '🔇');
+        });
+
+        // 3. 圖鑑管理彈窗
+        document.getElementById('galleryBtn').addEventListener('click', () => {
+          this.renderGallery();
+          document.getElementById('galleryModal').classList.remove('hidden');
+        });
+        document.getElementById('closeGalleryBtn').addEventListener('click', () => {
+          document.getElementById('galleryModal').classList.add('hidden');
+        });
+        document.getElementById('clearAllBtn').addEventListener('click', () => {
+          this.creatures = [];
+          this.updateHUD();
+          this.renderGallery();
+          showToast('已清空所有飄浮夥伴', '🧹');
+        });
+
+        // 4. 開啟與關閉創作工作室
+        document.getElementById('openStudioBtn').addEventListener('click', () => {
+          sfx.ensureBGM();
+          this.openStudio();
+        });
+        document.getElementById('closeStudioBtn').addEventListener('click', () => {
+          this.closeStudio();
+        });
+
+        // 5. 模式分頁切換
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            this.switchCaptureMode(btn.dataset.mode);
+          });
+        });
+
+        document.getElementById('switchToSketchBtn').addEventListener('click', () => {
+          this.switchCaptureMode('sketch');
+        });
+
+        // 6. 鏡頭影相、翻轉與外置鏡頭選擇
+        document.getElementById('cameraSelect').addEventListener('change', (e) => {
+          this.selectedDeviceId = e.target.value;
+          this.startCamera(this.selectedDeviceId);
+        });
+
+        document.getElementById('flipCameraBtn').addEventListener('click', () => {
+          this.selectedDeviceId = '';
+          this.facingMode = this.facingMode === 'environment' ? 'user' : 'environment';
+          this.startCamera();
+        });
+
+        document.getElementById('snapPhotoBtn').addEventListener('click', () => {
+          const video = document.getElementById('cameraVideo');
+          if (!video.videoWidth) {
+            showToast('鏡頭尚未準備好，請稍候或改用螢幕手繪板', '⚠️');
+            return;
+          }
+          sfx.playShutter();
+          this.rawCaptureCanvas.width = video.videoWidth;
+          this.rawCaptureCanvas.height = video.videoHeight;
+          const rCtx = this.rawCaptureCanvas.getContext('2d');
+          if (this.facingMode === 'user' && !this.selectedDeviceId) {
+            rCtx.translate(video.videoWidth, 0);
+            rCtx.scale(-1, 1);
+          }
+          rCtx.drawImage(video, 0, 0);
+          this.enterProcessStep();
+        });
+
+        // 7. 螢幕手繪板事件
+        this.initSketchPad();
+
+        // 8. 上傳圖片事件
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              this.rawCaptureCanvas.width = img.width;
+              this.rawCaptureCanvas.height = img.height;
+              this.rawCaptureCanvas.getContext('2d').drawImage(img, 0, 0);
+              this.enterProcessStep();
+            };
+            img.src = ev.target.result;
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
+        });
+
+        // 9. 去背靈敏度滑桿即時預覽
+        const slider = document.getElementById('thresholdSlider');
+        slider.addEventListener('input', () => {
+          document.getElementById('thresholdValue').textContent = `${slider.value}%`;
+          this.runBackgroundRemoval();
+        });
+
+        // 10. 重拍 / 釋放到世界
+        document.getElementById('retakeBtn').addEventListener('click', () => {
+          document.getElementById('processView').classList.add('hidden');
+          document.getElementById('captureTabs').classList.remove('hidden');
+          this.switchCaptureMode(this.currentMode);
+        });
+
+        document.getElementById('releaseBtn').addEventListener('click', () => {
+          if (!this.processedResult || this.processedResult.empty) {
+            showToast('未偵測到明顯圖案，請調低靈敏度或重新繪製！', '⚠️');
+            return;
+          }
+          this.addCreature(this.processedResult.canvas, this.processedResult.trait);
+          this.closeStudio();
+        });
+      }
+
+      initSketchPad() {
+        const fillWhite = () => {
+          const rect = this.sketchCanvas.getBoundingClientRect();
+          this.sketchCanvas.width = Math.max(400, rect.width * 2);
+          this.sketchCanvas.height = Math.max(300, rect.height * 2);
+          this.sketchCtx.fillStyle = '#ffffff';
+          this.sketchCtx.fillRect(0, 0, this.sketchCanvas.width, this.sketchCanvas.height);
+        };
+        this.resetSketchPad = fillWhite;
+
+        const getPos = (e) => {
+          const rect = this.sketchCanvas.getBoundingClientRect();
+          const scaleX = this.sketchCanvas.width / rect.width;
+          const scaleY = this.sketchCanvas.height / rect.height;
+          return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+          };
+        };
+
+        this.sketchCanvas.addEventListener('pointerdown', (e) => {
+          this.isDrawing = true;
+          const pos = getPos(e);
+          this.sketchCtx.beginPath();
+          this.sketchCtx.moveTo(pos.x, pos.y);
+          this.sketchCtx.strokeStyle = this.brushColor;
+          this.sketchCtx.lineWidth = 10;
+          this.sketchCtx.lineCap = 'round';
+          this.sketchCtx.lineJoin = 'round';
+        });
+
+        this.sketchCanvas.addEventListener('pointermove', (e) => {
+          if (!this.isDrawing) return;
+          const pos = getPos(e);
+          this.sketchCtx.lineTo(pos.x, pos.y);
+          this.sketchCtx.stroke();
+        });
+
+        window.addEventListener('pointerup', () => {
+          this.isDrawing = false;
+        });
+
+        document.querySelectorAll('.color-dot').forEach((dot) => {
+          dot.addEventListener('click', () => {
+            document.querySelectorAll('.color-dot').forEach((d) => d.classList.remove('ring-2', 'ring-sky-400', 'scale-110'));
+            dot.classList.add('ring-2', 'ring-sky-400', 'scale-110');
+            this.brushColor = dot.dataset.color;
+          });
+        });
+
+        document.getElementById('clearSketchBtn').addEventListener('click', () => {
+          fillWhite();
+        });
+
+        document.getElementById('captureSketchBtn').addEventListener('click', () => {
+          sfx.playShutter();
+          this.rawCaptureCanvas.width = this.sketchCanvas.width;
+          this.rawCaptureCanvas.height = this.sketchCanvas.height;
+          this.rawCaptureCanvas.getContext('2d').drawImage(this.sketchCanvas, 0, 0);
+          this.enterProcessStep();
+        });
+      }
+
+      openStudio() {
+        document.getElementById('studioModal').classList.remove('hidden');
+        document.getElementById('processView').classList.add('hidden');
+        document.getElementById('captureTabs').classList.remove('hidden');
+        this.switchCaptureMode('camera');
+      }
+
+      closeStudio() {
+        this.stopCamera();
+        document.getElementById('studioModal').classList.add('hidden');
+      }
+
+      switchCaptureMode(mode) {
+        this.currentMode = mode;
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          if (btn.dataset.mode === mode) {
+            btn.className = 'tab-btn flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold bg-sky-500 text-white transition';
+          } else {
+            btn.className = 'tab-btn flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold bg-white/10 text-slate-300 hover:bg-white/15 transition';
+          }
+        });
+
+        document.getElementById('cameraView').classList.toggle('hidden', mode !== 'camera');
+        document.getElementById('sketchView').classList.toggle('hidden', mode !== 'sketch');
+        document.getElementById('uploadView').classList.toggle('hidden', mode !== 'upload');
+
+        if (mode === 'camera') {
+          this.startCamera(this.selectedDeviceId || null);
+        } else {
+          this.stopCamera();
+          if (mode === 'sketch' && this.resetSketchPad) {
+            requestAnimationFrame(() => this.resetSketchPad());
+          }
+        }
+      }
+
+      /**
+       * 掃描並列出所有接駁到裝置的相機（包括外置 USB 鏡頭 / 實物投影機）
+       */
+      async populateCameraList(activeDeviceId = '') {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoDevices = devices.filter((d) => d.kind === 'videoinput');
+          const selectorRow = document.getElementById('cameraSelectorRow');
+          const selectEl = document.getElementById('cameraSelect');
+
+          if (videoDevices.length > 1) {
+            selectorRow.classList.remove('hidden');
+            selectEl.innerHTML = '';
+            videoDevices.forEach((dev, index) => {
+              const opt = document.createElement('option');
+              opt.value = dev.deviceId;
+              opt.textContent = dev.label || `外置/內置鏡頭 ${index + 1}`;
+              if (dev.deviceId === activeDeviceId) opt.selected = true;
+              selectEl.appendChild(opt);
+            });
+          } else {
+            selectorRow.classList.add('hidden');
+          }
+        } catch (e) {
+          // 忽略列舉裝置錯誤
+        }
+      }
+
+      async startCamera(specificDeviceId = null) {
+        this.stopCamera();
+        const video = document.getElementById('cameraVideo');
+        const fallback = document.getElementById('cameraFallbackMsg');
+        fallback.classList.add('hidden');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          fallback.classList.remove('hidden');
+          return;
+        }
+
+        const videoConstraints = specificDeviceId
+          ? { deviceId: { exact: specificDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { facingMode: this.facingMode, width: { ideal: 1280 }, height: { ideal: 720 } };
+
+        try {
+          this.cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: videoConstraints,
+            audio: false
+          });
+          video.srcObject = this.cameraStream;
+          video.style.transform = (this.facingMode === 'user' && !specificDeviceId) ? 'scaleX(-1)' : 'none';
+
+          const activeTrack = this.cameraStream.getVideoTracks()[0];
+          const currentId = activeTrack?.getSettings?.().deviceId || specificDeviceId || '';
+          this.selectedDeviceId = currentId;
+          await this.populateCameraList(currentId);
+        } catch (err) {
+          fallback.classList.remove('hidden');
+        }
+      }
+
+      stopCamera() {
+        if (this.cameraStream) {
+          this.cameraStream.getTracks().forEach((track) => track.stop());
+          this.cameraStream = null;
+        }
+      }
+
+      enterProcessStep() {
+        this.stopCamera();
+        document.getElementById('captureTabs').classList.add('hidden');
+        document.getElementById('cameraView').classList.add('hidden');
+        document.getElementById('sketchView').classList.add('hidden');
+        document.getElementById('uploadView').classList.add('hidden');
+        document.getElementById('processView').classList.remove('hidden');
+        this.runBackgroundRemoval();
+      }
+
+      runBackgroundRemoval() {
+        const threshold = Number(document.getElementById('thresholdSlider').value);
+        const result = ImageProcessor.process(this.rawCaptureCanvas, threshold);
+        if (!result) return;
+
+        this.processedResult = result;
+        const previewCanvas = document.getElementById('previewCanvas');
+        previewCanvas.width = result.canvas.width;
+        previewCanvas.height = result.canvas.height;
+        const pCtx = previewCanvas.getContext('2d');
+        pCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+        pCtx.drawImage(result.canvas, 0, 0);
+
+        document.getElementById('detectedTraitBadge').textContent = result.trait;
+      }
+
+      renderGallery() {
+        const grid = document.getElementById('galleryGrid');
+        grid.innerHTML = '';
+
+        if (this.creatures.length === 0) {
+          grid.innerHTML = `<div class="col-span-full py-10 text-center text-slate-400 text-sm">暫時未有飄浮夥伴，快啲影相或畫一隻啦！</div>`;
+          return;
+        }
+
+        this.creatures.forEach((c) => {
+          const card = document.createElement('div');
+          card.className = 'bg-white/5 border border-white/10 rounded-2xl p-3 flex flex-col items-center justify-between gap-2 relative group';
+
+          const thumbUrl = c.image.toDataURL();
+          card.innerHTML = `
+            <div class="w-full h-24 checkerboard rounded-xl flex items-center justify-center p-2 overflow-hidden">
+              <img src="${thumbUrl}" alt="${c.trait}" class="max-w-full max-h-full object-contain" />
+            </div>
+            <span class="text-[11px] font-bold text-sky-200 truncate w-full text-center">${c.trait}</span>
+            <button data-id="${c.id}" class="del-creature-btn w-full bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 text-xs py-1 rounded-lg transition">
+              🗑️ 收回
+            </button>
+          `;
+          grid.appendChild(card);
+        });
+
+        grid.querySelectorAll('.del-creature-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = Number(btn.dataset.id);
+            this.creatures = this.creatures.filter((item) => item.id !== id);
+            this.updateHUD();
+            this.renderGallery();
+          });
+        });
+      }
+
+      drawRainbow(ctx, w, h, alpha) {
+        if (alpha <= 0.01) return;
+        const cx = w * 0.46;
+        const cy = h * 0.96;
+        const maxR = Math.max(w, h) * 0.72;
+        const bandWidth = Math.min(w, h) * 0.16;
+        const innerR = Math.max(80, maxR - bandWidth);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, maxR);
+        grad.addColorStop(0.0, 'rgba(139, 92, 246, 0)');
+        grad.addColorStop(0.14, 'rgba(139, 92, 246, 0.65)');
+        grad.addColorStop(0.28, 'rgba(59, 130, 246, 0.7)');
+        grad.addColorStop(0.42, 'rgba(34, 197, 94, 0.7)');
+        grad.addColorStop(0.56, 'rgba(250, 204, 21, 0.75)');
+        grad.addColorStop(0.72, 'rgba(249, 115, 22, 0.75)');
+        grad.addColorStop(0.88, 'rgba(239, 68, 68, 0.72)');
+        grad.addColorStop(1.0, 'rgba(239, 68, 68, 0)');
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxR, Math.PI, 0, false);
+        ctx.arc(cx, cy, innerR, 0, Math.PI, true);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      animate() {
+        const ctx = this.ctx;
+        const w = this.width;
+        const h = this.height;
+        const target = WEATHER_THEMES[this.weatherIndex];
+
+        this.weatherTimer++;
+        if (this.weatherTimer > 1920) {
+          this.cycleWeather(false);
+        }
+
+        const lerp = (a, b, t = 0.025) => a + (b - a) * t;
+        for (let i = 0; i < 3; i++) {
+          this.curSkyTop[i] = lerp(this.curSkyTop[i], target.skyTop[i]);
+          this.curSkyMid[i] = lerp(this.curSkyMid[i], target.skyMid[i]);
+          this.curSkyBot[i] = lerp(this.curSkyBot[i], target.skyBot[i]);
+        }
+        this.curRainbowAlpha = lerp(this.curRainbowAlpha, target.rainbowAlpha);
+        this.curRainAlpha = lerp(this.curRainAlpha, target.rainAlpha);
+        this.curStarAlpha = lerp(this.curStarAlpha, target.starAlpha);
+        this.curSunAlpha = lerp(this.curSunAlpha, target.sunAlpha);
+        this.curMoonAlpha = lerp(this.curMoonAlpha, target.moonAlpha);
+        this.sunRayAngle += 0.002;
+
+        // 1. 動態天空背景
+        const rgbStr = (arr) => `rgb(${Math.round(arr[0])}, ${Math.round(arr[1])}, ${Math.round(arr[2])})`;
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+        bgGrad.addColorStop(0, rgbStr(this.curSkyTop));
+        bgGrad.addColorStop(0.55, rgbStr(this.curSkyMid));
+        bgGrad.addColorStop(1, rgbStr(this.curSkyBot));
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // 2. 星夜繁星
+        if (this.curStarAlpha > 0.02) {
+          ctx.save();
+          for (const s of this.nightStars) {
+            s.phase += 0.04;
+            const twinkle = 0.4 + 0.6 * Math.abs(Math.sin(s.phase));
+            ctx.fillStyle = `rgba(255, 255, 255, ${this.curStarAlpha * twinkle})`;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // 3. 溫暖太陽與丁達爾光束
+        if (this.curSunAlpha > 0.02) {
+          const sunX = w * 0.82;
+          const sunY = target.id === 'sunset' ? h * 0.48 : h * 0.16;
+          ctx.save();
+          ctx.globalAlpha = this.curSunAlpha;
+
+          const sunHalo = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 160);
+          sunHalo.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
+          sunHalo.addColorStop(0.3, 'rgba(253, 224, 71, 0.35)');
+          sunHalo.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = sunHalo;
+          ctx.beginPath();
+          ctx.arc(sunX, sunY, 160, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.translate(sunX, sunY);
+          ctx.rotate(this.sunRayAngle);
+          for (let r = 0; r < 8; r++) {
+            ctx.rotate(Math.PI / 4);
+            const rayGrad = ctx.createLinearGradient(0, 0, 260, 0);
+            rayGrad.addColorStop(0, 'rgba(254, 249, 195, 0.22)');
+            rayGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+            ctx.fillStyle = rayGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(260, -18);
+            ctx.lineTo(260, 18);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // 4. 月亮與月華
+        if (this.curMoonAlpha > 0.02) {
+          const moonX = w * 0.8;
+          const moonY = h * 0.17;
+          ctx.save();
+          ctx.globalAlpha = this.curMoonAlpha;
+          const moonHalo = ctx.createRadialGradient(moonX, moonY, 16, moonX, moonY, 120);
+          moonHalo.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+          moonHalo.addColorStop(1, 'rgba(224, 242, 254, 0)');
+          ctx.fillStyle = moonHalo;
+          ctx.beginPath();
+          ctx.arc(moonX, moonY, 120, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#fef9c3';
+          ctx.beginPath();
+          ctx.arc(moonX, moonY, 26, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 5. 七彩彩虹
+        this.drawRainbow(ctx, w, h, this.curRainbowAlpha);
+
+        // 6. 遠景立體雲朵
+        for (const c of this.clouds) {
+          if (c.layer === 0) {
+            c.update(w, h);
+            c.draw(ctx, target);
+          }
+        }
+
+        // 7. 底部遠山雲海剪影
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(0, h - 55);
+        ctx.quadraticCurveTo(w * 0.25, h - 105, w * 0.52, h - 62);
+        ctx.quadraticCurveTo(w * 0.78, h - 25, w, h - 75);
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // 8. 星光飼料
+        for (let i = this.treats.length - 1; i >= 0; i--) {
+          const t = this.treats[i];
+          t.update(h);
+          if (t.life <= 0) {
+            this.treats.splice(i, 1);
+          } else {
+            t.draw(ctx);
+          }
+        }
+
+        // 9. 立體手繪飄浮夥伴
+        for (const c of this.creatures) {
+          c.update(w, h, this.treats, this.creatures, (eatenTreat, eater) => {
+            const idx = this.treats.indexOf(eatenTreat);
+            if (idx !== -1) {
+              this.treats.splice(idx, 1);
+              this.score += 10;
+              this.updateHUD();
+              eater.happyTimer = 30;
+              eater.spinVelocity = 0.25;
+              sfx.playEat();
+              for (let p = 0; p < 10; p++) {
+                this.particles.push(new Particle(eatenTreat.x, eatenTreat.y, '#fde047', p === 0 ? '⭐' : null));
+              }
+            }
+          });
+          c.draw(ctx, target.rimGlow);
+        }
+
+        // 10. 近景立體雲朵
+        for (const c of this.clouds) {
+          if (c.layer === 1) {
+            c.update(w, h);
+            c.draw(ctx, target);
+          }
+        }
+
+        // 11. 彩虹微雨
+        if (this.curRainAlpha > 0.02) {
+          ctx.save();
+          ctx.strokeStyle = `rgba(224, 242, 254, ${this.curRainAlpha})`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          for (const r of this.raindrops) {
+            r.x += r.speedX;
+            r.y += r.speedY;
+            if (r.y > h) {
+              r.y = -20;
+              r.x = Math.random() * (w + 100);
+            }
+            ctx.moveTo(r.x, r.y);
+            ctx.lineTo(r.x + r.speedX * 1.5, r.y + r.len);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 12. 特效粒子
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const p = this.particles[i];
+          p.update();
+          if (p.alpha <= 0) {
+            this.particles.splice(i, 1);
+          } else {
+            p.draw(ctx);
+          }
+        }
+
+        requestAnimationFrame(() => this.animate());
+      }
+    }
+
+    window.onload = function () {
+      const app = new SketchFloatApp();
+      app.animate();
+    };
+  </script>
+</body>
+</html>
